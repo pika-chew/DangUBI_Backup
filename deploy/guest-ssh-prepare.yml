@@ -1,0 +1,64 @@
+---
+- name: Prepare separate keys on the existing manager accounts
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_become: false
+    manager_users: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
+  tasks:
+    - name: Check actual login account
+      ansible.builtin.command: id -un
+      register: login_identity
+      changed_when: false
+    - name: Require the existing manager account
+      ansible.builtin.assert:
+        that: login_identity.stdout | trim == manager_users[inventory_hostname]
+    - name: Copy the SSH preparation tool only
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/prepare_guest_ssh.py'
+        dest: '/home/{{ manager_users[inventory_hostname] }}/volume-backup-manager-coordinator/prepare_guest_ssh.py'
+        mode: '0700'
+    - name: Generate a new key only when no dedicated key pair exists
+      ansible.builtin.command:
+        argv: [python3, '/home/{{ manager_users[inventory_hostname] }}/volume-backup-manager-coordinator/prepare_guest_ssh.py', prepare, '{{ inventory_hostname }}']
+      register: dedicated_key
+      changed_when: (dedicated_key.stdout | from_json).created
+
+- name: Register public keys through the existing trusted os-ctl1 connection
+  hosts: os-ctl1
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_become: false
+  tasks:
+    - name: Append the three public keys and read the guest public host key
+      ansible.builtin.command:
+        argv: [python3, /home/pika1/volume-backup-manager-coordinator/prepare_guest_ssh.py, authorize]
+        stdin: '{{ public_keys | to_json }}'
+      vars:
+        public_keys:
+          os-ctl1: '{{ (hostvars["os-ctl1"].dedicated_key.stdout | from_json).public_key }}'
+          os-ctl2: '{{ (hostvars["os-ctl2"].dedicated_key.stdout | from_json).public_key }}'
+          os-ctl3: '{{ (hostvars["os-ctl3"].dedicated_key.stdout | from_json).public_key }}'
+      register: guest_key_registration
+      changed_when: (guest_key_registration.stdout | from_json).added > 0
+
+- name: Trust the verified guest host key in a dedicated file on each manager
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_become: false
+    manager_users: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
+  tasks:
+    - name: Write the dedicated host key without replacing a different key
+      ansible.builtin.command:
+        argv: [python3, '/home/{{ manager_users[inventory_hostname] }}/volume-backup-manager-coordinator/prepare_guest_ssh.py', trust]
+        stdin: '{{ (hostvars["os-ctl1"].guest_key_registration.stdout | from_json).known_host }}'
+        stdin_add_newline: false
+      register: dedicated_host
+      changed_when: (dedicated_host.stdout | from_json).created

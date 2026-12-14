@@ -1,0 +1,149 @@
+---
+- name: Migrate exactly one manual coordinator to systemd
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    coordinator_accounts:
+      os-ctl1:
+        user: pika1
+        home: /home/pika1
+      os-ctl2:
+        user: pika2
+        home: /home/pika2
+      os-ctl3:
+        user: pika3
+        home: /home/pika3
+    coordinator_directory: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator'
+  tasks:
+    - name: Require an explicit one-node limit
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: 'Use --limit with exactly one confirmed node.'
+
+    - name: Read prepared service state
+      ansible.builtin.command:
+        argv: [systemctl, show, volume-backup-manager.service, --property=ActiveState, --value]
+      register: coordinator_before_state
+      changed_when: false
+
+    - name: Read prepared service user
+      ansible.builtin.command:
+        argv: [systemctl, show, volume-backup-manager.service, --property=User, --value]
+      register: coordinator_before_user
+      changed_when: false
+
+    - name: Refuse duplicate service startup or an unexpected account
+      ansible.builtin.assert:
+        that:
+          - coordinator_before_state.stdout | trim == 'inactive'
+          - coordinator_before_user.stdout | trim == coordinator_accounts[inventory_hostname].user
+        fail_msg: 'Expected an inactive prepared service with the confirmed node user.'
+
+    - name: Stop only the identified manual coordinator and wait for exit
+      ansible.builtin.shell: |
+        python3 - <<'PY'
+        import os
+        from pathlib import Path
+        import pwd
+        import select
+        import signal
+        directory = Path("{{ coordinator_directory }}")
+        pid = int((directory / "coordinator.pid").read_text().strip())
+        try:
+            descriptor = os.pidfd_open(pid)
+        except ProcessLookupError:
+            print("수동 관리기는 이미 종료됐습니다.")
+        else:
+            try:
+                process = Path(f"/proc/{pid}")
+                expected = (directory / "backup-manager").resolve(strict=True)
+                actual = (process / "exe").resolve(strict=True)
+                cwd = (process / "cwd").resolve(strict=True)
+                owner = pwd.getpwnam("{{ coordinator_accounts[inventory_hostname].user }}").pw_uid
+                arguments = (process / "cmdline").read_bytes().split(b"\0")
+                if actual != expected or cwd != directory.resolve() or process.stat().st_uid != owner or b"--coordinate" not in arguments:
+                    raise SystemExit("수동 관리기의 실행 정보가 달라 종료하지 않았습니다.")
+                signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+                poller = select.poll()
+                poller.register(descriptor, select.POLLIN)
+                if not poller.poll(20000):
+                    raise SystemExit("수동 관리기 종료를 확인하지 못해 서비스 시작을 중단합니다.")
+                print("수동 관리기 종료 요청·확인 완료")
+            finally:
+                os.close(descriptor)
+        PY
+      args:
+        executable: /bin/bash
+      register: coordinator_manual_stop
+      changed_when: "'종료 요청' in coordinator_manual_stop.stdout"
+
+    - name: Start and enable the replacement service only after checking it
+      block:
+        - name: Start the coordinator service
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: started
+
+        - name: Allow initial startup to settle
+          ansible.builtin.pause:
+            seconds: 5
+
+        - name: Confirm the service remains active
+          ansible.builtin.command:
+            argv: [systemctl, is-active, --quiet, volume-backup-manager.service]
+          changed_when: false
+
+        - name: Enable coordinator startup at boot
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            enabled: true
+      rescue:
+        - name: Stop the failed replacement service
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: stopped
+            enabled: false
+
+        - name: Read replacement startup diagnostics
+          ansible.builtin.command:
+            argv: [journalctl, -u, volume-backup-manager.service, -n, '15', --no-pager, -o, cat]
+          register: coordinator_failed_log
+          changed_when: false
+
+        - name: Show startup diagnostics
+          ansible.builtin.debug:
+            var: coordinator_failed_log.stdout_lines
+
+        - name: Stop migration after a startup failure
+          ansible.builtin.fail:
+            msg: 'Migration stopped; this replacement service is stopped and disabled. Do not rerun before reviewing diagnostics.'
+
+    - name: Read managed process state
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - show
+          - volume-backup-manager.service
+          - --property=ActiveState
+          - --property=SubState
+          - --property=MainPID
+          - --property=User
+          - --property=UnitFileState
+          - --property=NRestarts
+      register: coordinator_managed_state
+      changed_when: false
+
+    - name: Read new service journal
+      ansible.builtin.command:
+        argv: [journalctl, -u, volume-backup-manager.service, -n, '10', --no-pager, -o, cat]
+      register: coordinator_managed_log
+      changed_when: false
+
+    - name: Show managed process state and journal
+      ansible.builtin.debug:
+        msg:
+          service: '{{ coordinator_managed_state.stdout_lines }}'
+          journal: '{{ coordinator_managed_log.stdout_lines }}'

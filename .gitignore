@@ -1,0 +1,6 @@
+.go-cache/
+.go-tmp/
+.go-mod-cache/
+*.exe
+*.private.json
+dist/

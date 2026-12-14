@@ -1,0 +1,75 @@
+---
+- name: Check prerequisites for a new etcd cluster
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: true
+  vars:
+    etcd_node_addresses:
+      os-ctl1: 10.10.0.11
+      os-ctl2: 10.10.0.12
+      os-ctl3: 10.10.0.13
+  tasks:
+    - name: Read existing etcd containers
+      ansible.builtin.command:
+        argv: [docker, ps, -a, --filter, name=etcd, --quiet]
+      register: etcd_existing_containers
+      changed_when: false
+
+    - name: Read existing etcd data volumes
+      ansible.builtin.command:
+        argv: [docker, volume, ls, --filter, 'name=^kolla_etcd$', --quiet]
+      register: etcd_existing_volumes
+      changed_when: false
+
+    - name: Read listeners on etcd ports
+      ansible.builtin.command:
+        argv: [ss, -H, -lnt, '( sport = :2379 or sport = :2380 )']
+      register: etcd_existing_listeners
+      changed_when: false
+
+    - name: Stop when existing etcd resources are found
+      ansible.builtin.assert:
+        that:
+          - etcd_existing_containers.stdout | trim == ''
+          - etcd_existing_volumes.stdout | trim == ''
+          - etcd_existing_listeners.stdout | trim == ''
+        fail_msg: 'Existing etcd resources or listeners found. Do not delete or initialize them.'
+
+    - name: Inspect generated files without reading private keys
+      ansible.builtin.stat:
+        path: '{{ item }}'
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop:
+        - /etc/kolla/etcd/config.json
+        - /etc/kolla/etcd/etcd-cert.pem
+        - /etc/kolla/etcd/etcd-key.pem
+        - /etc/kolla/etcd/ca-certificates/backup-manager-etcd-ca.crt
+      register: etcd_generated_files
+
+    - name: Check generated files are regular files
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isreg | default(false)
+          - not (item.stat.islnk | default(false))
+        fail_msg: 'Generated etcd file missing or invalid.'
+      loop: '{{ etcd_generated_files.results }}'
+      loop_control:
+        label: '{{ item.item }}'
+
+    - name: Verify the copied node certificate and IP address
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - verify
+          - -CAfile
+          - /etc/kolla/etcd/ca-certificates/backup-manager-etcd-ca.crt
+          - -purpose
+          - sslserver
+          - -verify_ip
+          - '{{ etcd_node_addresses[inventory_hostname] }}'
+          - /etc/kolla/etcd/etcd-cert.pem
+      changed_when: false

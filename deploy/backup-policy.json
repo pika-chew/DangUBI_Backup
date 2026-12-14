@@ -1,0 +1,9 @@
+{
+  "automatic": false,
+  "full_time": "",
+  "schedule_since": "",
+  "retention_enabled": false,
+  "retention_verification": "restore",
+  "slack_enabled": false,
+  "slack_settings_file": "slack.private.json"
+}

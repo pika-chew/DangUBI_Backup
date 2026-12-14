@@ -1,0 +1,10 @@
+{
+  "auth_url": "https://identity.example.invalid/v3",
+  "project_id": "replace-project-id",
+  "region": "RegionOne",
+  "interface": "internal",
+  "allow_http": false,
+  "credentials_file": "credentials.private.json",
+  "targets_file": "targets.json",
+  "timeout_seconds": 30
+}

@@ -1,0 +1,118 @@
+---
+- name: Deploy the manual backup worker one controller at a time
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  vars:
+    accounts: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
+    manager_user: '{{ accounts[inventory_hostname] }}'
+    manager_directory: '/home/{{ manager_user }}/volume-backup-manager-coordinator'
+  tasks:
+    - name: Require a complete three-node deployment
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | sort == ['os-ctl1', 'os-ctl2', 'os-ctl3']
+    - name: Copy existing OpenStack credentials without displaying them
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/backup-runtime-staging/{{ inventory_hostname }}/openstack.private.json'
+        dest: '{{ manager_directory }}/openstack.private.json'
+        owner: '{{ manager_user }}'
+        mode: '0600'
+      no_log: true
+      diff: false
+    - name: Copy connection and target settings
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/backup-runtime-staging/{{ inventory_hostname }}/{{ item }}'
+        dest: '{{ manager_directory }}/{{ item }}'
+        owner: '{{ manager_user }}'
+        mode: '0600'
+      loop: [cinder-connection.json, backup-targets.json]
+    - name: Prepare extended settings while preserving the existing etcd and DB settings
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - |
+            import json,os,sys
+            from pathlib import Path
+            os.umask(0o077)
+            root=Path(sys.argv[1])
+            settings=json.loads((root/'settings.json').read_text())
+            settings['backup']={'connection_file':'cinder-connection.json','freeze_timeout_seconds':180,'health_timeout_seconds':300,'backup_timeout_seconds':7200}
+            (root/'settings.runtime.json').write_text(json.dumps(settings,indent=2))
+          - '{{ manager_directory }}'
+    - name: Replace only this manager process and retain the previous files
+      block:
+        - name: Stop this manager service
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: stopped
+        - name: Install the manager binary with backup
+          ansible.builtin.copy:
+            src: '{{ playbook_dir }}/backup-manager.runtime'
+            dest: '{{ manager_directory }}/backup-manager'
+            owner: '{{ manager_user }}'
+            mode: '0700'
+            backup: true
+          register: installed_manager
+        - name: Activate the extended settings with backup
+          ansible.builtin.copy:
+            src: '{{ manager_directory }}/settings.runtime.json'
+            remote_src: true
+            dest: '{{ manager_directory }}/settings.json'
+            owner: '{{ manager_user }}'
+            mode: '0600'
+            backup: true
+          register: installed_settings
+        - name: Start this manager service
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: started
+        - name: Allow startup to settle
+          ansible.builtin.pause:
+            seconds: 5
+        - name: Confirm this manager remains running
+          ansible.builtin.command:
+            argv: [systemctl, is-active, volume-backup-manager.service]
+          changed_when: false
+      rescue:
+        - name: Stop the failed replacement
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: stopped
+        - name: Restore the previous binary when available
+          ansible.builtin.copy:
+            src: '{{ installed_manager.backup_file }}'
+            remote_src: true
+            dest: '{{ manager_directory }}/backup-manager'
+            owner: '{{ manager_user }}'
+            mode: '0700'
+          when: installed_manager.backup_file is defined
+        - name: Restore the previous settings when available
+          ansible.builtin.copy:
+            src: '{{ installed_settings.backup_file }}'
+            remote_src: true
+            dest: '{{ manager_directory }}/settings.json'
+            owner: '{{ manager_user }}'
+            mode: '0600'
+          when: installed_settings.backup_file is defined
+        - name: Restart the restored manager
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: started
+        - name: Stop deployment after restoration
+          ansible.builtin.fail:
+            msg: 'The replacement failed. Previous available files were restored. Review the output before retrying.'
+    - name: Show current process state and recent journal
+      ansible.builtin.shell: |
+        set -eu
+        unit=volume-backup-manager.service
+        pid=$(systemctl show "$unit" -p MainPID --value)
+        systemctl show "$unit" -p ActiveState -p SubState -p MainPID -p NRestarts
+        journalctl "_SYSTEMD_UNIT=$unit" "_PID=$pid" -n 5 --no-pager -o cat
+      changed_when: false
+      register: deployed_state
+    - name: Show deployment state
+      ansible.builtin.debug:
+        var: deployed_state.stdout_lines

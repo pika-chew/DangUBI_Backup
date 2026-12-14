@@ -1,0 +1,57 @@
+---
+- name: Validate the service journal without stopping Jenkins
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Require all three managers in the trial
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | sort == ['os-ctl1', 'os-ctl2', 'os-ctl3']
+      run_once: true
+    - name: Read the existing manager service state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, volume-backup-manager.service]
+      register: manager_before_trial
+      changed_when: false
+      any_errors_fatal: true
+    - name: Copy the separate trial binary to os-ctl1
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/backup-service-journal-check'
+        dest: /home/pika1/volume-backup-manager-check/backup-service-journal-check
+        owner: pika1
+        mode: '0700'
+      run_once: true
+      delegate_to: os-ctl1
+    - name: Pause authority-only managers and run the trial
+      block:
+        - name: Stop only the manager service on the three controllers
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: stopped
+        - name: Run the trial using the existing pika1 credentials
+          ansible.builtin.command:
+            argv:
+              - runuser
+              - -u
+              - pika1
+              - --
+              - /home/pika1/volume-backup-manager-check/backup-service-journal-check
+              - --settings
+              - /home/pika1/volume-backup-manager-check/storage-validation/settings.json
+          register: service_journal_trial
+          run_once: true
+          delegate_to: os-ctl1
+        - name: Show the trial result
+          ansible.builtin.debug:
+            var: service_journal_trial.stdout_lines
+          run_once: true
+      always:
+        - name: Restore the manager service after success or failure
+          ansible.builtin.systemd_service:
+            name: volume-backup-manager.service
+            state: started
+    - name: Confirm the restored manager services are running
+      ansible.builtin.command:
+        argv: [systemctl, is-active, volume-backup-manager.service]
+      changed_when: false

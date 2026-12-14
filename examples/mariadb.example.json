@@ -1,0 +1,10 @@
+{
+  "host": "database.example.invalid",
+  "port": 3306,
+  "database": "volume_backup_manager",
+  "username": "volume_backup_manager",
+  "credentials_file": "mariadb.private.json",
+  "allow_plaintext": false,
+  "max_open_connections": 2,
+  "timeout_seconds": 10
+}

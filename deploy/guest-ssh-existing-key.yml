@@ -1,0 +1,86 @@
+---
+- name: Verify the existing pika1 key on the Ansible controller before distribution
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_become: false
+  tasks:
+    - name: Require all three controllers in this run
+      ansible.builtin.assert:
+        that: "['os-ctl1', 'os-ctl2', 'os-ctl3'] | difference(groups['all']) | length == 0"
+    - name: Check the key pair and actual guest connection without changing the VM
+      ansible.builtin.command:
+        argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/prepare_existing_guest_key.py', verify-source]
+      register: existing_key_verified
+      changed_when: false
+    - name: Read the source checksum without displaying private content
+      ansible.builtin.stat:
+        path: /home/pika1/.ssh/id_ed25519
+        checksum_algorithm: sha256
+      register: existing_key_source
+      no_log: true
+
+- name: Copy only the verified existing key into the manager SSH directory
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_become: false
+    manager_users: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
+    manager_directory: '/home/{{ manager_users[inventory_hostname] }}/volume-backup-manager-coordinator'
+  tasks:
+    - name: Check actual login identity
+      ansible.builtin.command: id -un
+      register: existing_key_login
+      changed_when: false
+    - name: Require the expected manager user and successful source verification
+      ansible.builtin.assert:
+        that:
+          - existing_key_login.stdout | trim == manager_users[inventory_hostname]
+          - hostvars['localhost'].existing_key_verified.rc == 0
+    - name: Copy the preparation tool
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/prepare_existing_guest_key.py'
+        dest: '{{ manager_directory }}/prepare_existing_guest_key.py'
+        mode: '0700'
+    - name: Check and prepare the dedicated directory
+      ansible.builtin.command:
+        argv: [python3, '{{ manager_directory }}/prepare_existing_guest_key.py', directory]
+      register: existing_key_directory
+      changed_when: (existing_key_directory.stdout | from_json).created
+    - name: Check the destination without following symbolic links
+      ansible.builtin.stat:
+        path: '{{ manager_directory }}/ssh/id_ed25519'
+        follow: false
+        checksum_algorithm: sha256
+      register: existing_key_destination
+      no_log: true
+    - name: Refuse a different existing destination key
+      ansible.builtin.assert:
+        that:
+          - "not existing_key_destination.stat.exists or (existing_key_destination.stat.isreg | default(false) and existing_key_destination.stat.checksum | default('') == hostvars['localhost'].existing_key_source.stat.checksum)"
+        fail_msg: 'A different destination key exists. No key was overwritten.'
+    - name: Copy the existing private key over the inventory SSH connection
+      ansible.builtin.copy:
+        src: /home/pika1/.ssh/id_ed25519
+        dest: '{{ manager_directory }}/ssh/id_ed25519'
+        mode: '0600'
+        force: false
+      no_log: true
+      diff: false
+    - name: Ensure restrictive permissions on the copied key
+      ansible.builtin.file:
+        path: '{{ manager_directory }}/ssh/id_ed25519'
+        mode: '0600'
+      no_log: true
+    - name: Install only the verified public guest host key
+      ansible.builtin.command:
+        argv: [python3, '{{ manager_directory }}/prepare_existing_guest_key.py', trust]
+        stdin: '{{ (hostvars["localhost"].existing_key_verified.stdout | from_json).known_host }}'
+        stdin_add_newline: false
+      register: existing_key_trust
+      changed_when: (existing_key_trust.stdout | from_json).created

@@ -1,0 +1,79 @@
+---
+- name: Stage coordinator files for a manual trial
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  vars:
+    ansible_become: false
+    coordinator_accounts:
+      os-ctl1:
+        user: pika1
+        home: /home/pika1
+      os-ctl2:
+        user: pika2
+        home: /home/pika2
+      os-ctl3:
+        user: pika3
+        home: /home/pika3
+    coordinator_directory: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator'
+  tasks:
+    - name: Check remote login identity
+      ansible.builtin.command: id -un
+      register: coordinator_login
+      changed_when: false
+
+    - name: Inspect trial destination
+      ansible.builtin.stat:
+        path: '{{ coordinator_directory }}'
+        follow: false
+      register: coordinator_destination
+
+    - name: Refuse root execution or existing trial files
+      ansible.builtin.assert:
+        that:
+          - coordinator_login.stdout | trim == coordinator_accounts[inventory_hostname].user
+          - not coordinator_destination.stat.exists
+        fail_msg: 'Expected the confirmed node login and a new destination. Existing files are not overwritten.'
+
+    - name: Create private trial directory
+      ansible.builtin.file:
+        path: '{{ coordinator_directory }}'
+        state: directory
+        mode: '0700'
+
+    - name: Copy only this node files over SSH
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/coordinator-staging/{{ inventory_hostname }}/'
+        dest: '{{ coordinator_directory }}/'
+        mode: '0600'
+        directory_mode: '0700'
+      no_log: true
+
+    - name: Allow owner to execute manager
+      ansible.builtin.file:
+        path: '{{ coordinator_directory }}/backup-manager'
+        mode: '0700'
+
+    - name: Start the manual background coordinator trial
+      ansible.builtin.shell: |
+        set -eu
+        cd '{{ coordinator_directory }}'
+        test ! -e coordinator.pid
+        nohup ./backup-manager --coordinate --settings ./settings.json >coordinator.log 2>&1 </dev/null &
+        process_id=$!
+        printf '%s\n' "$process_id" >coordinator.pid
+        sleep 3
+        kill -0 "$process_id"
+      args:
+        executable: /bin/bash
+
+    - name: Read coordinator state messages
+      ansible.builtin.command:
+        argv: [cat, '{{ coordinator_directory }}/coordinator.log']
+      register: coordinator_messages
+      changed_when: false
+
+    - name: Show trial state without credentials
+      ansible.builtin.debug:
+        var: coordinator_messages.stdout_lines

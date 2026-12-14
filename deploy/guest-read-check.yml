@@ -1,0 +1,83 @@
+---
+- name: Inspect Jenkins from the actual manager accounts without guest changes
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: false
+  vars:
+    ansible_become: false
+    coordinator_accounts:
+      os-ctl1:
+        user: pika1
+        home: /home/pika1
+      os-ctl2:
+        user: pika2
+        home: /home/pika2
+      os-ctl3:
+        user: pika3
+        home: /home/pika3
+    inspect_binary: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator/backup-guest-inspect'
+  tasks:
+    - name: Read actual execution identity
+      ansible.builtin.command: id -un
+      register: guest_check_identity
+      changed_when: false
+
+    - name: Require the existing manager user
+      ansible.builtin.assert:
+        that:
+          - guest_check_identity.stdout | trim == coordinator_accounts[inventory_hostname].user
+
+    - name: Copy the separate read-only inspection binary
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/backup-guest-inspect'
+        dest: '{{ inspect_binary }}'
+        mode: '0700'
+
+    - name: Query only the guest target and container
+      block:
+        - name: Run inspection without an SSH agent
+          ansible.builtin.command:
+            argv: ['{{ inspect_binary }}']
+          register: guest_check_result
+          changed_when: false
+
+        - name: Show selected non-secret fields
+          ansible.builtin.debug:
+            var: guest_check_result.stdout_lines
+      rescue:
+        - name: Diagnose noninteractive SSH and sudo only
+          ansible.builtin.command:
+            argv:
+              - env
+              - -u
+              - SSH_AUTH_SOCK
+              - -u
+              - SSH_AGENT_PID
+              - ssh
+              - -F
+              - /dev/null
+              - -T
+              - -oBatchMode=yes
+              - -oStrictHostKeyChecking=yes
+              - -oConnectTimeout=5
+              - -oIdentitiesOnly=yes
+              - -oHostKeyAlgorithms=ssh-ed25519
+              - -oGlobalKnownHostsFile=/dev/null
+              - '-oUserKnownHostsFile={{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator/ssh/known_hosts'
+              - -i
+              - '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator/ssh/id_ed25519'
+              - ubuntu@10.20.0.130
+              - 'sudo -n true'
+          register: guest_check_connection
+          changed_when: false
+          failed_when: false
+
+        - name: Show connection diagnostics without secret files
+          ansible.builtin.debug:
+            msg:
+              exit_code: '{{ guest_check_connection.rc }}'
+              message: '{{ guest_check_connection.stderr_lines }}'
+
+        - name: Report incomplete guest inspection
+          ansible.builtin.fail:
+            msg: 'Read-only inspection failed. Guest data and service state were not changed.'

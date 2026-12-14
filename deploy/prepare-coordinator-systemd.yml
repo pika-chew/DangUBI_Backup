@@ -1,0 +1,95 @@
+---
+- name: Prepare systemd unit without starting or stopping managers
+  hosts: os-ctl1:os-ctl2:os-ctl3
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    coordinator_accounts:
+      os-ctl1:
+        user: pika1
+        home: /home/pika1
+      os-ctl2:
+        user: pika2
+        home: /home/pika2
+      os-ctl3:
+        user: pika3
+        home: /home/pika3
+    coordinator_directory: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator'
+    coordinator_unit: /etc/systemd/system/volume-backup-manager.service
+  tasks:
+    - name: Inspect unit destination
+      ansible.builtin.stat:
+        path: '{{ coordinator_unit }}'
+        follow: false
+      register: coordinator_existing_unit
+
+    - name: Refuse overwriting an existing unit
+      ansible.builtin.assert:
+        that:
+          - not coordinator_existing_unit.stat.exists
+        fail_msg: 'An existing unit was found. No overwrite or process changes are allowed.'
+
+    - name: Inspect existing manager files without reading secrets
+      ansible.builtin.stat:
+        path: '{{ coordinator_directory }}/{{ item }}'
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop:
+        - backup-manager
+        - settings.json
+        - mariadb.json
+        - mariadb.private.json
+        - ca-cert.pem
+        - client-cert.pem
+        - client-key.pem
+      register: coordinator_existing_files
+
+    - name: Check the service user owns regular protected files
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isreg | default(false)
+          - not (item.stat.islnk | default(false))
+          - item.stat.pw_name == coordinator_accounts[inventory_hostname].user
+          - item.item == 'backup-manager' or item.stat.mode == '0600'
+        fail_msg: 'Expected protected manager files owned by the confirmed node user.'
+      loop: '{{ coordinator_existing_files.results }}'
+      loop_control:
+        label: '{{ item.item }}'
+
+    - name: Install the new unit without enabling or starting it
+      ansible.builtin.template:
+        src: '{{ playbook_dir }}/volume-backup-manager.service.j2'
+        dest: '{{ coordinator_unit }}'
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Validate unit syntax on the target systemd version
+      ansible.builtin.command:
+        argv: [systemd-analyze, verify, '{{ coordinator_unit }}']
+      changed_when: false
+
+    - name: Reload unit definitions only
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Read prepared unit state
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - show
+          - volume-backup-manager.service
+          - --property=LoadState
+          - --property=ActiveState
+          - --property=UnitFileState
+          - --property=User
+      register: coordinator_prepared_unit
+      changed_when: false
+
+    - name: Show prepared state
+      ansible.builtin.debug:
+        var: coordinator_prepared_unit.stdout_lines
