@@ -43,7 +43,7 @@ func TestReadEndpointsAndHeaders(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/v3/project/volumes/v1":
-			fmt.Fprint(w, `{"volume":{"id":"v1","status":"in-use","size":30,"volume_type":"lvm-os-cmp1"}}`)
+			fmt.Fprint(w, `{"volume":{"id":"v1","status":"in-use","size":30,"volume_type":"lvm-fixture"}}`)
 		case "/v3/project/snapshots/s1":
 			fmt.Fprint(w, `{"snapshot":{"id":"s1","volume_id":"v1","status":"available"}}`)
 		case "/v3/project/backups/b1":

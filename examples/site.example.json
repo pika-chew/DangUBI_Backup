@@ -1,0 +1,31 @@
+{
+  "vbm_primary": "controller-1",
+  "vbm_nodes": {
+    "controller-1": {
+      "user": "operator-1",
+      "home": "/home/operator-1",
+      "address": "192.0.2.11",
+      "db_pin": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "controller-2": {
+      "user": "operator-2",
+      "home": "/home/operator-2",
+      "address": "192.0.2.12",
+      "db_pin": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "controller-3": {
+      "user": "operator-3",
+      "home": "/home/operator-3",
+      "address": "192.0.2.13",
+      "db_pin": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "vbm_db_template": "mariadb.primary.pin.json",
+  "vbm_db_vip": "192.0.2.10",
+  "vbm_keypair": "example-keypair",
+  "vbm_jenkins_volume_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  "vbm_guest": {
+    "destination": "ubuntu@guest.example.invalid",
+    "filesystem_uuid": "11111111-2222-4333-8444-555555555555"
+  }
+}

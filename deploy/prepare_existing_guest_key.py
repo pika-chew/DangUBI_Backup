@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""기존 pika1 키를 확인하며 개인키 내용은 출력하지 않습니다."""
+"""기존 운영 키를 확인하며 개인키 내용은 출력하지 않습니다."""
 import base64
 import hashlib
 import json
@@ -32,25 +32,27 @@ def main():
     os.umask(0o077)
     if os.geteuid() == 0:
         raise ValueError("관리기 사용자로 실행하십시오")
+    destination = os.environ["VBM_GUEST_DESTINATION"]
+    guest_host = destination.split("@", 1)[1]
     action = sys.argv[1]
     if action == "verify-source":
-        if Path.home() != Path("/home/pika1"):
-            raise ValueError("os-ctl1의 pika1 계정에서 실행하십시오")
+        if Path.home() != Path(os.environ["VBM_PRIMARY_HOME"]):
+            raise ValueError("대표 컨트롤러의 운영 계정에서 실행하십시오")
         key = Path.home() / ".ssh" / "id_ed25519"
         info = key.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("원본 개인키 소유자·권한·파일 형식을 확인하십시오")
         derived = public_key(command(["ssh-keygen", "-y", "-P", "", "-f", str(key)]))
-        registered = json.loads(command(["openstack", "keypair", "show", "pika1", "-f", "json", "-c", "public_key"]))
+        registered = json.loads(command(["openstack", "keypair", "show", os.environ["VBM_KEYPAIR"], "-f", "json", "-c", "public_key"]))
         if derived != public_key(registered["public_key"]):
-            raise ValueError("원본 개인키가 OpenStack pika1 키페어와 다릅니다. 배분하지 않습니다")
+            raise ValueError("원본 개인키가 OpenStack 운영 키페어와 다릅니다. 배분하지 않습니다")
         host = public_key(command([
             "ssh", "-T", "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-i", str(key),
-            "-oStrictHostKeyChecking=yes", "-oConnectTimeout=5", "ubuntu@10.20.0.130",
+            "-oStrictHostKeyChecking=yes", "-oConnectTimeout=5", destination,
             "sudo -n cat /etc/ssh/ssh_host_ed25519_key.pub",
         ]))
         fingerprint = base64.b64encode(hashlib.sha256(base64.b64decode(derived.split()[1])).digest()).decode().rstrip("=")
-        print(json.dumps({"known_host": "10.20.0.130 " + host + "\n", "fingerprint": "SHA256:" + fingerprint}))
+        print(json.dumps({"known_host": guest_host + " " + host + "\n", "fingerprint": "SHA256:" + fingerprint}))
         return
     root = Path.home() / "volume-backup-manager-coordinator"
     if root.is_symlink() or not root.is_dir() or root.stat().st_uid != os.getuid():
@@ -67,7 +69,7 @@ def main():
     elif action == "trust":
         line = sys.stdin.read()
         parts = line.strip().split()
-        if len(parts) != 3 or parts[0] != "10.20.0.130":
+        if len(parts) != 3 or parts[0] != guest_host:
             raise ValueError("호스트키 대상 불일치")
         public_key(" ".join(parts[1:]))
         path = directory / "known_hosts"

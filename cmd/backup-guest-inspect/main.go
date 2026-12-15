@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
-	"path/filepath"
+
 	"time"
 	"volume-backup-manager/internal/servicecontrol"
 )
@@ -20,13 +20,11 @@ func run() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	target := servicecontrol.GuestTarget{Name: "jenkins", Container: "jenkins", Mount: "/var/lib/jenkins", UUID: "df100d80-7a3e-4141-a738-dd05be347cf8", Filesystem: "ext4", Device: "/dev/vdb"}
-	home, err := os.UserHomeDir()
+	target, runner, err := servicecontrol.LoadJenkinsGuestFromHome()
 	if err != nil {
 		return err
 	}
-	sshDirectory := filepath.Join(home, "volume-backup-manager-coordinator", "ssh")
-	result, err := servicecontrol.InspectGuest(ctx, target, servicecontrol.SSHRunner{Destination: "ubuntu@10.20.0.130", IdentityFile: filepath.Join(sshDirectory, "id_ed25519"), KnownHostsFile: filepath.Join(sshDirectory, "known_hosts")})
+	result, err := servicecontrol.InspectGuest(ctx, target, runner)
 	if err != nil {
 		return err
 	}

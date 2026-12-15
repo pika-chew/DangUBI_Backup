@@ -43,10 +43,10 @@ def ssh(arguments, data=None):
     env = {k: v for k, v in os.environ.items() if k not in ("SSH_AUTH_SOCK", "SSH_AGENT_PID")}
     result = subprocess.run([
         "ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
-        "-oConnectTimeout=5", "ubuntu@10.20.0.130", *arguments,
+        "-oConnectTimeout=5", os.environ["VBM_GUEST_DESTINATION"], *arguments,
     ], input=data, text=True, capture_output=True, timeout=30, env=env)
     if result.returncode:
-        raise ValueError("os-ctl1의 기존 검증된 게스트 SSH 접속 실패")
+        raise ValueError("대표 컨트롤러의 기존 검증된 게스트 SSH 접속 실패")
     return result.stdout
 
 
@@ -56,7 +56,7 @@ from pathlib import Path
 if pwd.getpwuid(os.getuid()).pw_name != "ubuntu":
     raise SystemExit("기존 ubuntu 계정이 필요합니다")
 keys = json.load(sys.stdin)
-if set(keys) != {"os-ctl1", "os-ctl2", "os-ctl3"}:
+if len(keys) != 3:
     raise SystemExit("노드 목록 불일치")
 entries = []
 for node, key in sorted(keys.items()):
@@ -99,6 +99,8 @@ print(json.dumps({"added": len(additions)}))
 
 
 def main():
+    nodes = json.loads(os.environ["VBM_NODES"])
+    guest_host = os.environ["VBM_GUEST_DESTINATION"].split("@", 1)[1]
     os.umask(0o077)
     if os.geteuid() == 0:
         raise ValueError("root 실행은 허용하지 않습니다")
@@ -106,7 +108,7 @@ def main():
     path = directory()
     if action == "prepare":
         node = sys.argv[2]
-        if node not in ("os-ctl1", "os-ctl2", "os-ctl3"):
+        if node not in nodes:
             raise ValueError("노드 이름 불일치")
         key, pub = path / "id_ed25519", path / "id_ed25519.pub"
         exists = [p.exists() or p.is_symlink() for p in (key, pub)]
@@ -126,18 +128,18 @@ def main():
         print(json.dumps({"public_key": value, "created": created}))
     elif action == "authorize":
         keys = json.load(sys.stdin)
-        if set(keys) != {"os-ctl1", "os-ctl2", "os-ctl3"}:
+        if set(keys) != set(nodes):
             raise ValueError("노드 목록 불일치")
         keys = {node: public_key(key) for node, key in keys.items()}
         if len(set(keys.values())) != 3:
             raise ValueError("각 노드의 키가 서로 달라야 합니다")
         hostkey = public_key(ssh(["sudo -n cat /etc/ssh/ssh_host_ed25519_key.pub"]))
         result = json.loads(ssh(["python3 -c " + shlex.quote(GUEST_APPEND)], json.dumps(keys)))
-        print(json.dumps({"known_host": "10.20.0.130 " + hostkey + "\n", "added": result["added"]}))
+        print(json.dumps({"known_host": guest_host + " " + hostkey + "\n", "added": result["added"]}))
     elif action == "trust":
         line = sys.stdin.read()
         parts = line.strip().split()
-        if len(parts) != 3 or parts[0] != "10.20.0.130":
+        if len(parts) != 3 or parts[0] != guest_host:
             raise ValueError("호스트키 대상 불일치")
         public_key(" ".join(parts[1:]))
         destination = path / "known_hosts"

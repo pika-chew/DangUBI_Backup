@@ -4,7 +4,7 @@
 
 ## 기본 배포
 
-전달 파일은 backup-manager.policy, backupctl.policy, backup-policy.json, backup-policy-deploy.yml, backup-policy.SHA256SUMS다. os-ctl1의 ~/volume-backup-manager-check에서 체크섬과 playbook 구문을 확인하고 -k -K 및 ansible_become=true로 배포한다. 세 관리기를 한 대씩 교체하며 실패한 노드에서는 이전 바이너리·설정·대상 파일 복원을 시도한다. 기존 backupctl.runtime 경로도 새 CLI로 갱신하므로 수동 실행·status·list 명령은 그대로 사용할 수 있다.
+전달 파일은 backup-manager.policy, backupctl.policy, backup-policy.json, backup-policy-deploy.yml, backup-policy.SHA256SUMS다. controller-1의 ~/volume-backup-manager-check에서 체크섬과 playbook 구문을 확인하고 -k -K 및 ansible_become=true로 배포한다. 세 관리기를 한 대씩 교체하며 실패한 노드에서는 이전 바이너리·설정·대상 파일 복원을 시도한다. 기존 backupctl.runtime 경로도 새 CLI로 갱신하므로 수동 실행·status·list 명령은 그대로 사용할 수 있다.
 
 backup-policy.json 기본값은 예약·보존 삭제·Slack 모두 false다. 시간과 연결 정보가 미정인 상태에서 의도치 않은 백업·삭제·외부 메시지를 만들지 않는다. 이 설정으로 배포하면 기존 수동 백업만 유지한다. 실제 백업을 다시 실행할 필요는 없다.
 
@@ -42,7 +42,7 @@ Jenkins는 14일 정책을 사용한다. 최신 정상 백업 하나와 보호 �
 
 [Slack 공식 Incoming Webhook 절차](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/)에 따라 앱의 Incoming Webhooks를 켜고 알림을 받을 채널에 Webhook을 추가하여 URL을 발급한다. 이 URL은 비밀 정보다. 채팅에 전달하거나 공개 설정에 쓰지 않는다.
 
-os-ctl1에서 화면에 표시하지 않고 비밀 파일을 준비할 수 있다.
+controller-1에서 화면에 표시하지 않고 비밀 파일을 준비할 수 있다.
 
 ```bash
 cd ~/volume-backup-manager-check
@@ -58,7 +58,7 @@ with Path('slack.private.json').open('x') as stream:
 print('비밀 파일 작성 완료')
 PY
 
-ansible -i ~/kolla-deploy/multinode 'os-ctl1:os-ctl2:os-ctl3' -k \
+ansible -i ~/kolla-deploy/multinode 'controller-1:controller-2:controller-3' -k \
   -e '{"ansible_become":false}' -m ansible.builtin.copy \
   -a 'src=./slack.private.json dest=~/volume-backup-manager-coordinator/slack.private.json mode=0600'
 ```

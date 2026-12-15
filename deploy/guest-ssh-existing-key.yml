@@ -1,16 +1,21 @@
 ---
-- name: Verify the existing pika1 key on the Ansible controller before distribution
+- name: Verify the existing controller key on the Ansible controller before distribution
   hosts: localhost
   connection: local
   gather_facts: false
   become: false
+  environment:
+    VBM_GUEST_DESTINATION: '{{ vbm_guest.destination }}'
+    VBM_PRIMARY_HOME: '{{ vbm_nodes[vbm_primary].home }}'
+    VBM_KEYPAIR: '{{ vbm_keypair }}'
+    VBM_NODES: '{{ vbm_nodes.keys() | list | to_json }}'
   any_errors_fatal: true
   vars:
     ansible_become: false
   tasks:
     - name: Require all three controllers in this run
       ansible.builtin.assert:
-        that: "['os-ctl1', 'os-ctl2', 'os-ctl3'] | difference(groups['all']) | length == 0"
+        that: "(vbm_nodes.keys() | list) | difference(groups['all']) | length == 0 and vbm_nodes | length == 3"
     - name: Check the key pair and actual guest connection without changing the VM
       ansible.builtin.command:
         argv: ['{{ ansible_playbook_python }}', '{{ playbook_dir }}/prepare_existing_guest_key.py', verify-source]
@@ -18,20 +23,25 @@
       changed_when: false
     - name: Read the source checksum without displaying private content
       ansible.builtin.stat:
-        path: /home/pika1/.ssh/id_ed25519
+        path: '{{ vbm_nodes[vbm_primary].home }}/.ssh/id_ed25519'
         checksum_algorithm: sha256
       register: existing_key_source
       no_log: true
 
 - name: Copy only the verified existing key into the manager SSH directory
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   gather_facts: false
   become: false
+  environment:
+    VBM_GUEST_DESTINATION: '{{ vbm_guest.destination }}'
+    VBM_PRIMARY_HOME: '{{ vbm_nodes[vbm_primary].home }}'
+    VBM_KEYPAIR: '{{ vbm_keypair }}'
+    VBM_NODES: '{{ vbm_nodes.keys() | list | to_json }}'
   any_errors_fatal: true
   vars:
     ansible_become: false
-    manager_users: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
-    manager_directory: '/home/{{ manager_users[inventory_hostname] }}/volume-backup-manager-coordinator'
+    manager_users: '{{ vbm_nodes }}'
+    manager_directory: '{{ vbm_nodes[inventory_hostname].home }}/volume-backup-manager-coordinator'
   tasks:
     - name: Check actual login identity
       ansible.builtin.command: id -un
@@ -40,7 +50,7 @@
     - name: Require the expected manager user and successful source verification
       ansible.builtin.assert:
         that:
-          - existing_key_login.stdout | trim == manager_users[inventory_hostname]
+          - existing_key_login.stdout | trim == manager_users[inventory_hostname].user
           - hostvars['localhost'].existing_key_verified.rc == 0
     - name: Copy the preparation tool
       ansible.builtin.copy:
@@ -66,7 +76,7 @@
         fail_msg: 'A different destination key exists. No key was overwritten.'
     - name: Copy the existing private key over the inventory SSH connection
       ansible.builtin.copy:
-        src: /home/pika1/.ssh/id_ed25519
+        src: '{{ vbm_nodes[vbm_primary].home }}/.ssh/id_ed25519'
         dest: '{{ manager_directory }}/ssh/id_ed25519'
         mode: '0600'
         force: false

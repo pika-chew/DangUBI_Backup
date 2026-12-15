@@ -1,20 +1,11 @@
 ---
 - name: Inspect Jenkins from the actual manager accounts without guest changes
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   gather_facts: false
   become: false
   vars:
     ansible_become: false
-    coordinator_accounts:
-      os-ctl1:
-        user: pika1
-        home: /home/pika1
-      os-ctl2:
-        user: pika2
-        home: /home/pika2
-      os-ctl3:
-        user: pika3
-        home: /home/pika3
+    coordinator_accounts: '{{ vbm_nodes }}'
     inspect_binary: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator/backup-guest-inspect'
   tasks:
     - name: Read actual execution identity
@@ -66,7 +57,7 @@
               - '-oUserKnownHostsFile={{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator/ssh/known_hosts'
               - -i
               - '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator/ssh/id_ed25519'
-              - ubuntu@10.20.0.130
+              - '{{ vbm_guest.destination }}'
               - 'sudo -n true'
           register: guest_check_connection
           changed_when: false

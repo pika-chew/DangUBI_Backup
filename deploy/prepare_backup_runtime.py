@@ -2,11 +2,13 @@
 import json
 import os
 from pathlib import Path
+from site_settings import load_site
 
 
 def main():
     os.umask(0o077)
     work = Path.home() / "volume-backup-manager-check"
+    site = load_site(work)
     connection_path = work / "cinder-read-check/connection.json"
     connection = json.loads(connection_path.read_text())
     def resolve(value):
@@ -17,7 +19,7 @@ def main():
         raise RuntimeError("기존 OpenStack 비밀 파일 권한을 확인하십시오")
     targets = json.loads(resolve(connection["targets_file"]).read_text())
     jenkins = next(t for t in targets if t["name"] == "jenkins")
-    if jenkins["volume_id"] != "728fa881-579f-4f21-9109-70d2b5d0d926":
+    if jenkins["volume_id"] != site["vbm_jenkins_volume_id"]:
         raise RuntimeError("기존에 확인한 Jenkins 볼륨과 다릅니다")
     jenkins = dict(jenkins, version=max(2, jenkins["version"]+1), automatic=False,
                    preparation="jenkins-stop-freeze", incremental=False)
@@ -27,10 +29,11 @@ def main():
     root.mkdir(mode=0o700)
     # 인증 내용은 각 노드에 배포할 비밀 파일에만 기록하며 출력하지 않습니다.
     secret = credentials.read_bytes()
-    for number in (1, 2, 3):
-        directory = root / f"os-ctl{number}"
+    for node in site["vbm_nodes"]:
+        directory = root / node
         directory.mkdir(mode=0o700)
         (directory / "openstack.private.json").write_bytes(secret)
+        (directory / "jenkins-guest.private.json").write_text(json.dumps(site["vbm_guest"], indent=2), encoding="utf8")
         (directory / "backup-targets.json").write_text(json.dumps([jenkins], ensure_ascii=False, indent=2))
         values = dict(connection, credentials_file="openstack.private.json", targets_file="backup-targets.json")
         (directory / "cinder-connection.json").write_text(json.dumps(values, indent=2))

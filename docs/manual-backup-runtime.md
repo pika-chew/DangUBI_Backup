@@ -1,10 +1,10 @@
 # 운영 수동 백업
 
-현재 연결 범위는 os-ctl1/2/3의 Active 관리기와 기존 Jenkins Cinder 볼륨이다. 사용자 명령은 수동 전체 백업 요청, 작업 상태, 백업 목록이다. 웹이나 별도 시험 도구를 추가하지 않는다.
+현재 연결 범위는 세 컨트롤러의 Active 관리기와 기존 Jenkins Cinder 볼륨이다. 사용자 명령은 수동 전체 백업 요청, 작업 상태, 백업 목록이다. 웹이나 별도 시험 도구를 추가하지 않는다.
 
 ## 배포 및 실행
 
-Windows에서 backup-manager.runtime, backupctl.runtime, prepare_backup_runtime.py, backup-runtime-deploy.yml, backup-runtime.SHA256SUMS를 os-ctl1의 ~/volume-backup-manager-check에 전송한다.
+Windows에서 backup-manager.runtime, backupctl.runtime, prepare_backup_runtime.py, backup-runtime-deploy.yml, backup-runtime.SHA256SUMS를 controller-1의 ~/volume-backup-manager-check에 전송한다.
 
 ```bash
 cd ~/volume-backup-manager-check

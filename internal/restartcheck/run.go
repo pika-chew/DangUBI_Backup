@@ -51,14 +51,15 @@ func (r *counter) Run(ctx context.Context, args ...string) ([]byte, error) {
 	return r.runner.Run(ctx, args...)
 }
 
-func Run(ctx context.Context, first, second leadership.Authority, bind func(leadership.Authority, leadership.Grant) (Store, error), readers []Reader, runner servicecontrol.GuestRunner, nonce string) (report Report, err error) {
+func Run(ctx context.Context, first, second leadership.Authority, bind func(leadership.Authority, leadership.Grant) (Store, error), readers []Reader, runner servicecontrol.GuestRunner, nonce string, guest servicecontrol.GuestTarget) (report Report, err error) {
 	if first == nil || second == nil || bind == nil || runner == nil || len(readers) != 3 || len(nonce) != 32 || strings.Trim(nonce, "0123456789abcdef") != "" {
 		return report, fmt.Errorf("시험 연결과 식별자가 필요합니다")
 	}
 	report.JobID = "restart-check-" + nonce
 	name := "restart-validation-" + nonce
 	observed := &counter{runner: runner}
-	target := servicecontrol.GuestTarget{Name: name, Container: "jenkins", Mount: "/var/lib/jenkins", UUID: "df100d80-7a3e-4141-a738-dd05be347cf8", Filesystem: "ext4", Device: "/dev/vdb", OperationID: report.JobID}
+	target := guest
+	target.Name, target.OperationID = name, report.JobID
 	var current leadership.Authority
 	var grant leadership.Grant
 	var manager *jobmanager.Manager
@@ -209,7 +210,7 @@ func Run(ctx context.Context, first, second leadership.Authority, bind func(lead
 		}
 		report.Nodes++
 	}
-	report.Note = "실제 Jenkins 정상 종료 후 os-ctl1의 다른 시험 인스턴스가 권한을 인계받아 동일 컨테이너를 재개했습니다. 동결·Cinder 호출 없음. 실제 노드 장애 시험은 아닙니다. 시험 작업은 백업 성공과 구분하여 실패 종료로 보관합니다."
+	report.Note = "실제 Jenkins 정상 종료 후 한 컨트롤러의 다른 시험 인스턴스가 권한을 인계받아 동일 컨테이너를 재개했습니다. 동결·Cinder 호출 없음. 실제 노드 장애 시험은 아닙니다. 시험 작업은 백업 성공과 구분하여 실패 종료로 보관합니다."
 	return report, nil
 }
 

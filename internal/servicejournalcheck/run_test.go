@@ -8,6 +8,7 @@ import (
 	"volume-backup-manager/internal/backupjob"
 	"volume-backup-manager/internal/config"
 	"volume-backup-manager/internal/leadership"
+	"volume-backup-manager/internal/servicecontrol"
 	"volume-backup-manager/internal/statestore"
 )
 
@@ -81,7 +82,7 @@ type fakeGuest struct {
 func (g *fakeGuest) Run(_ context.Context, args ...string) ([]byte, error) {
 	switch args[0] {
 	case "findmnt":
-		return []byte(`{"filesystems":[{"source":"/dev/vdb","fstype":"ext4","uuid":"df100d80-7a3e-4141-a738-dd05be347cf8","target":"/var/lib/jenkins"}]}`), nil
+		return []byte(`{"filesystems":[{"source":"/dev/vdb","fstype":"ext4","uuid":"fixture-fs-uuid","target":"/var/lib/jenkins"}]}`), nil
 	case "docker":
 		if len(args) < 2 || args[1] != "inspect" {
 			return nil, fmt.Errorf("실제 서비스 제어 금지")
@@ -120,7 +121,7 @@ func TestJournalTakeoverDoesNotResubmitAndPreservesService(t *testing.T) {
 		s.grant = grant
 		return s, nil
 	}
-	report, err := Run(context.Background(), a, b, bind, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef")
+	report, err := Run(context.Background(), a, b, bind, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef", servicecontrol.JenkinsGuestTarget("fixture-fs-uuid"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func TestMissingGuestRecordBlocksResubmissionAndKeepsUnresolvedJob(t *testing.T)
 		s.authority = authority
 		s.grant = grant
 		return s, nil
-	}, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef")
+	}, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef", servicecontrol.JenkinsGuestTarget("fixture-fs-uuid"))
 	if err == nil || g.requests != 1 || g.cleaned || !s.row.Job.ResumeRequired || s.row.Job.ServiceControl.Phases["probe"].Status != "requested" || a.active || b.active {
 		t.Fatal("기록 불명 상태가 차단되지 않았습니다", err)
 	}

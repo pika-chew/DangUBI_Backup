@@ -44,6 +44,7 @@ type backupSettings struct {
 	RetentionVerification string `json:"retention_verification,omitempty"`
 	SlackEnabled          bool   `json:"slack_enabled,omitempty"`
 	SlackSettings         string `json:"slack_settings_file,omitempty"`
+	JenkinsGuest          string `json:"jenkins_guest_file,omitempty"`
 	Connection            string `json:"connection_file"`
 	Freeze                int    `json:"freeze_timeout_seconds"`
 	Health                int    `json:"health_timeout_seconds"`
@@ -142,6 +143,14 @@ func coordinate(args []string, out io.Writer) error {
 		}
 		if s.Backup != nil {
 			b := s.Backup
+			guestFile := b.JenkinsGuest
+			if guestFile == "" {
+				guestFile = servicecontrol.JenkinsGuestFile
+			}
+			guest, runner, err := servicecontrol.LoadJenkinsGuest(resolve(guestFile))
+			if err != nil {
+				return err
+			}
 			if b.Connection == "" || b.Freeze < 30 || b.Freeze > 900 || b.Health < 30 || b.Health > 900 || b.Backup < 300 || b.Backup > 86400 {
 				return fmt.Errorf("백업 연결과 단계별 제한시간 설정을 확인하십시오")
 			}
@@ -206,11 +215,7 @@ func coordinate(args []string, out io.Writer) error {
 			if err != nil {
 				return err
 			}
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return err
-			}
-			worker = &backupworker.Worker{Store: bound, Manager: manager, Authority: a, Grant: g, API: api, Targets: selected, Runner: servicecontrol.SSHRunner{Destination: "ubuntu@10.20.0.130", IdentityFile: filepath.Join(home, "volume-backup-manager-coordinator/ssh/id_ed25519"), KnownHostsFile: filepath.Join(home, "volume-backup-manager-coordinator/ssh/known_hosts")}, FreezeSeconds: b.Freeze, HealthSeconds: b.Health, BackupSeconds: b.Backup}
+			worker = &backupworker.Worker{Store: bound, Manager: manager, Authority: a, Grant: g, API: api, Targets: selected, Guest: guest, Runner: runner, FreezeSeconds: b.Freeze, HealthSeconds: b.Health, BackupSeconds: b.Backup}
 			worker.ScheduleSince = since
 			worker.RetentionEnabled = b.RetentionEnabled
 			worker.RetentionVerification = verification

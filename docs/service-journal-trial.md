@@ -1,6 +1,6 @@
 # 서비스 제어 이력 연결 시험
 
-현재 시험은 os-ctl1에서 서로 다른 두 시험 관리기 인스턴스와 실제 etcd/MariaDB/게스트를 사용한다. 실제 컨트롤러 장애 시험과 구분한다. 기존 coordinator는 실행 권한만 유지하며 백업은 비활성 상태라는 현재 배치에 한해 수행한다.
+현재 시험은 controller-1에서 서로 다른 두 시험 관리기 인스턴스와 실제 etcd/MariaDB/게스트를 사용한다. 실제 컨트롤러 장애 시험과 구분한다. 기존 coordinator는 실행 권한만 유지하며 백업은 비활성 상태라는 현재 배치에 한해 수행한다.
 
 1. 기존 관리기 서비스 3개를 잠시 중지한다. etcd, MariaDB, Jenkins 및 다른 OpenStack 서비스는 중지하지 않는다.
 2. 시험 A가 기존 선출 경로에서 권한을 얻는다. 기존 미해결 작업이 있으면 새 시험 작업을 만들지 않는다.
@@ -13,6 +13,6 @@
 
 시험은 Jenkins stop/start, sync/fsfreeze, Cinder/Swift API 호출을 포함하지 않는다. VM 내부 감시기나 자동 재개 타이머를 설치하지 않는다. 운영 관리기 바이너리와 설정도 교체하지 않는다.
 
-기존 storage-validation/settings.json과 인증서를 재사용하며 CA 개인키나 추가 인증 정보는 필요하지 않다. 실행은 service-journal-trial.yml을 기존 inventory와 ansible_become=true로 수행한다. runuser -u pika1로 시험 실행 파일을 구동한다.
+기존 storage-validation/settings.json과 인증서를 재사용하며 CA 개인키나 추가 인증 정보는 필요하지 않다. 실행은 service-journal-trial.yml을 기존 inventory와 ansible_become=true로 수행한다. runuser -u operator-1로 시험 실행 파일을 구동한다.
 
 실패 시 출력된 service-check 작업 ID를 보존한다. 자동 재시도는 하지 않는다. 요청 이력 또는 시험 unit이 남을 수 있으며, 미해결 상태를 임의로 완료 처리하거나 명령을 재전송하지 않는다.

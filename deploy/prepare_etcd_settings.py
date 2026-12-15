@@ -1,6 +1,7 @@
 """수동 Kolla genconfig용 설정만 준비합니다. 서비스 기동과 전역 설정 변경은 없습니다."""
 import os
 from pathlib import Path
+from site_settings import load_site
 import sys
 
 
@@ -33,12 +34,13 @@ def build_settings(environment, pki):
 def main():
     import yaml
     work = Path.home() / "volume-backup-manager-check"
+    site = load_site(work)
     pki = work / "etcd-pki"
     output = work / "etcd-deploy.yml"
     if output.exists() or output.is_symlink():
         raise RuntimeError("etcd-deploy.yml이 이미 있습니다. 덮어쓰지 않습니다")
     for relative in ("ca-cert.pem", *(f"{node}/etcd-{kind}.pem"
-                      for node in ("os-ctl1", "os-ctl2", "os-ctl3")
+                      for node in site["vbm_nodes"]
                       for kind in ("cert", "key"))):
         path = pki / relative
         if not path.is_file() or path.is_symlink():

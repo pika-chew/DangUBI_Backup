@@ -1,13 +1,13 @@
 ---
 - name: Validate the service journal without stopping Jenkins
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   gather_facts: false
   become: true
   tasks:
     - name: Require all three managers in the trial
       ansible.builtin.assert:
         that:
-          - ansible_play_hosts_all | sort == ['os-ctl1', 'os-ctl2', 'os-ctl3']
+          - vbm_nodes | length == 3 and ansible_play_hosts_all | sort == (vbm_nodes.keys() | list | sort)
       run_once: true
     - name: Read the existing manager service state
       ansible.builtin.command:
@@ -15,33 +15,33 @@
       register: manager_before_trial
       changed_when: false
       any_errors_fatal: true
-    - name: Copy the separate trial binary to os-ctl1
+    - name: Copy the separate trial binary to the primary controller
       ansible.builtin.copy:
         src: '{{ playbook_dir }}/backup-service-journal-check'
-        dest: /home/pika1/volume-backup-manager-check/backup-service-journal-check
-        owner: pika1
+        dest: '{{ vbm_nodes[vbm_primary].home }}/volume-backup-manager-check/backup-service-journal-check'
+        owner: '{{ vbm_nodes[vbm_primary].user }}'
         mode: '0700'
       run_once: true
-      delegate_to: os-ctl1
+      delegate_to: '{{ vbm_primary }}'
     - name: Pause authority-only managers and run the trial
       block:
         - name: Stop only the manager service on the three controllers
           ansible.builtin.systemd_service:
             name: volume-backup-manager.service
             state: stopped
-        - name: Run the trial using the existing pika1 credentials
+        - name: Run the trial using the existing controller credentials
           ansible.builtin.command:
             argv:
               - runuser
               - -u
-              - pika1
+              - '{{ vbm_nodes[vbm_primary].user }}'
               - --
-              - /home/pika1/volume-backup-manager-check/backup-service-journal-check
+              - '{{ vbm_nodes[vbm_primary].home }}/volume-backup-manager-check/backup-service-journal-check'
               - --settings
-              - /home/pika1/volume-backup-manager-check/storage-validation/settings.json
+              - '{{ vbm_nodes[vbm_primary].home }}/volume-backup-manager-check/storage-validation/settings.json'
           register: service_journal_trial
           run_once: true
-          delegate_to: os-ctl1
+          delegate_to: '{{ vbm_primary }}'
         - name: Show the trial result
           ansible.builtin.debug:
             var: service_journal_trial.stdout_lines

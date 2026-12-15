@@ -9,6 +9,7 @@ import (
 	"volume-backup-manager/internal/backupjob"
 	"volume-backup-manager/internal/config"
 	"volume-backup-manager/internal/leadership"
+	"volume-backup-manager/internal/servicecontrol"
 	"volume-backup-manager/internal/statestore"
 )
 
@@ -86,7 +87,7 @@ func (g *fakeGuest) Run(_ context.Context, args ...string) ([]byte, error) {
 	}
 	switch args[0] {
 	case "findmnt":
-		return []byte(`{"filesystems":[{"source":"/dev/vdb","fstype":"ext4","uuid":"df100d80-7a3e-4141-a738-dd05be347cf8","target":"/var/lib/jenkins"}]}`), nil
+		return []byte(`{"filesystems":[{"source":"/dev/vdb","fstype":"ext4","uuid":"fixture-fs-uuid","target":"/var/lib/jenkins"}]}`), nil
 	case "docker":
 		if args[1] != "inspect" {
 			return nil, fmt.Errorf("systemd 밖 직접 제어 금지")
@@ -140,7 +141,7 @@ func TestGuestUnreachableAfterStopKeepsRecoveryRequired(t *testing.T) {
 		s.authority = authority
 		s.grant = grant
 		return s, nil
-	}, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef")
+	}, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef", servicecontrol.JenkinsGuestTarget("fixture-fs-uuid"))
 	if err == nil || report.Healthy || !strings.HasPrefix(report.Recovery, "미확인:") || !s.row.Job.ResumeRequired || s.row.Job.State == backupjob.Failed || g.starts != 0 || a.active || b.active {
 		t.Fatalf("재개 미확인이 완료로 처리됐습니다: %+v, %v", report, err)
 	}
@@ -154,7 +155,7 @@ func TestActualStopAndResumeTakeover(t *testing.T) {
 		s.grant = grant
 		return s, nil
 	}
-	report, err := Run(context.Background(), a, b, bind, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef")
+	report, err := Run(context.Background(), a, b, bind, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef", servicecontrol.JenkinsGuestTarget("fixture-fs-uuid"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +173,7 @@ func TestLostReplyIsRecoveredByCurrentManagerWithoutDuplicateCommands(t *testing
 				s.authority = authority
 				s.grant = grant
 				return s, nil
-			}, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef")
+			}, []Reader{s, s, s}, g, "0123456789abcdef0123456789abcdef", servicecontrol.JenkinsGuestTarget("fixture-fs-uuid"))
 			if err == nil || !report.Healthy || report.Recovery == "" || g.stops != 1 || g.starts != 1 || !g.running || s.row.Job.ResumeRequired || s.row.Job.State != backupjob.Failed || len(g.units) != 0 || a.active || b.active {
 				t.Fatalf("응답 단절 후 관리기 재개 실패: %+v, %v", report, err)
 			}

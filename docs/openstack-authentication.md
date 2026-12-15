@@ -42,6 +42,6 @@ Keystone POST /v3/auth/tokens
 [Keystone API v3](https://docs.openstack.org/api-ref/identity/v3/index.html)의 password/application credential 인증, X-Subject-Token, 프로젝트·카탈로그 응답과 [Cinder API v3](https://docs.openstack.org/api-ref/block-storage/v3/index.html)의 GET 조회를 바탕으로 작성한 자체 Go 코드입니다. 실제 설치 서버의 인증 정책·catalog 서비스 유형·응답 필드와는 아직 대조하지 않았습니다.
 # 실제 카탈로그 호환 수정(2026-11-15)
 
-실제 RegionOne/internal의 block-storage 주소가 http://10.10.0.10:8776/v3인 것이 확인됐다. 이 프로젝트 생략형을 거부하던 코드 오류를 수정했다. /v3 또는 /v3/는 인증 토큰에서 확인한 프로젝트 ID를 붙여 내부 조회 주소로 정규화하고, 기존 /v3/동일프로젝트 주소도 허용한다. 다른 프로젝트·추가 자원 경로·쿼리·사용자정보·미허용 HTTP는 계속 거부한다. OpenStack 카탈로그는 변경하지 않는다.
+block-storage 카탈로그는 프로젝트 ID가 생략된 주소를 제공할 수 있다. 이 프로젝트 생략형을 거부하던 코드 오류를 수정했다. /v3 또는 /v3/는 인증 토큰에서 확인한 프로젝트 ID를 붙여 내부 조회 주소로 정규화하고, 기존 /v3/동일프로젝트 주소도 허용한다. 다른 프로젝트·추가 자원 경로·쿼리·사용자정보·미허용 HTTP는 계속 거부한다. OpenStack 카탈로그는 변경하지 않는다.
 
 근거: [Cinder 공식 API 버전 이력 3.67](https://docs.openstack.org/cinder/latest/contributor/api_microversion_history.html)은 URL의 프로젝트 ID 생략을 지원한다고 명시한다. 프로젝트가 포함된 요청 주소도 계속 사용할 수 있다. 모의 인증 응답과 block-storage 기본 주소에서 프로젝트가 고정된 GET 경로를 시험했다. 실제 서버에서 수정본 조회 성공은 아직 확인하지 않았다.

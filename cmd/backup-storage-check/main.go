@@ -65,7 +65,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("etcd 클라이언트 인증서 읽기 실패")
 	}
-	a, err := leadership.NewEtcd(leadership.EtcdOptions{Endpoints: s.Endpoints, NodeID: "os-ctl1-storage-validation", TTLSeconds: 15, RequestTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}})
+	a, err := leadership.NewEtcd(leadership.EtcdOptions{Endpoints: s.Endpoints, NodeID: "manager-storage-validation", TTLSeconds: 15, RequestTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}})
 	if err != nil {
 		return err
 	}

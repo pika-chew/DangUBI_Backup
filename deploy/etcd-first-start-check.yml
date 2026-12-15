@@ -1,13 +1,10 @@
 ---
 - name: Check prerequisites for a new etcd cluster
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   gather_facts: false
   become: true
   vars:
-    etcd_node_addresses:
-      os-ctl1: 10.10.0.11
-      os-ctl2: 10.10.0.12
-      os-ctl3: 10.10.0.13
+    etcd_node_addresses: '{{ vbm_nodes }}'
   tasks:
     - name: Read existing etcd containers
       ansible.builtin.command:
@@ -70,6 +67,6 @@
           - -purpose
           - sslserver
           - -verify_ip
-          - '{{ etcd_node_addresses[inventory_hostname] }}'
+          - '{{ etcd_node_addresses[inventory_hostname].address }}'
           - /etc/kolla/etcd/etcd-cert.pem
       changed_when: false

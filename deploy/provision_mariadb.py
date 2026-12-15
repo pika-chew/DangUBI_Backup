@@ -3,20 +3,21 @@ import getpass
 import json
 import os
 from pathlib import Path
+from site_settings import load_site
 import secrets
 import subprocess
 
-HOSTS = ("10.10.0.11", "10.10.0.12", "10.10.0.13")
+
 USER = "volume_backup_manager"
 
 
-def account_sql(password):
+def account_sql(password, hosts):
     if len(password) != 64 or any(c not in "0123456789abcdef" for c in password):
         raise ValueError("자동 생성 암호 형식이 올바르지 않습니다")
     return "\n".join(
         f"CREATE USER '{USER}'@'{host}' IDENTIFIED BY '{password}' REQUIRE SSL;\n"
         f"GRANT SELECT, INSERT, UPDATE ON {USER}.* TO '{USER}'@'{host}';"
-        for host in HOSTS
+        for host in hosts
     )
 
 
@@ -39,6 +40,8 @@ def write_private(path, value):
 
 
 def main():
+    site = load_site(Path.home() / "volume-backup-manager-check")
+    hosts = tuple(entry["address"] for entry in site["vbm_nodes"].values())
     directory = Path.home() / "volume-backup-manager-check" / "mariadb-connection"
     if directory.exists() or directory.is_symlink():
         raise RuntimeError("설정 디렉터리가 이미 있습니다. 기존 파일과 계정을 덮어쓰지 않습니다")
@@ -61,12 +64,12 @@ SELECT @@have_ssl;
     # 계정 생성 중 일부만 적용돼도 같은 암호를 복구할 수 있게 비밀 파일을 먼저 보관합니다.
     write_private(directory / "mariadb.private.json", {"password": password})
     write_private(directory / "mariadb.json", {
-        "host": "10.10.0.10", "port": 3306,
+        "host": site["vbm_db_vip"], "port": 3306,
         "database": USER, "username": USER,
         "credentials_file": "mariadb.private.json", "allow_plaintext": False,
         "max_open_connections": 2, "timeout_seconds": 10,
     })
-    run_sql(root_password, account_sql(password))
+    run_sql(root_password, account_sql(password, hosts))
     report = run_sql(root_password, """
 SELECT User,Host,ssl_type FROM mysql.user WHERE User='volume_backup_manager' ORDER BY Host;
 SELECT GRANTEE,PRIVILEGE_TYPE FROM information_schema.SCHEMA_PRIVILEGES

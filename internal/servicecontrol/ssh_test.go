@@ -18,7 +18,7 @@ func TestSSHUsesOnlyDedicatedIdentityAndTrust(t *testing.T) {
 	}
 	t.Setenv("SSH_AUTH_SOCK", "unused-agent")
 	t.Setenv("SSH_AGENT_PID", "123")
-	runner := SSHRunner{Destination: "ubuntu@10.20.0.130", IdentityFile: key, KnownHostsFile: hosts}
+	runner := SSHRunner{Destination: "ubuntu@guest.example.invalid", IdentityFile: key, KnownHostsFile: hosts}
 	command, err := runner.command(context.Background(), "findmnt", "/var/lib/jenkins")
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestSSHUsesOnlyDedicatedIdentityAndTrust(t *testing.T) {
 }
 
 func TestSSHRefusesMissingDedicatedFiles(t *testing.T) {
-	runner := SSHRunner{Destination: "ubuntu@10.20.0.130"}
+	runner := SSHRunner{Destination: "ubuntu@guest.example.invalid"}
 	if _, err := runner.command(context.Background(), "true"); err == nil {
 		t.Fatal("개인키 없는 실행을 허용했습니다")
 	}

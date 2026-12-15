@@ -1,21 +1,12 @@
 ---
 - name: Stage coordinator files for a manual trial
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   gather_facts: false
   become: false
   any_errors_fatal: true
   vars:
     ansible_become: false
-    coordinator_accounts:
-      os-ctl1:
-        user: pika1
-        home: /home/pika1
-      os-ctl2:
-        user: pika2
-        home: /home/pika2
-      os-ctl3:
-        user: pika3
-        home: /home/pika3
+    coordinator_accounts: '{{ vbm_nodes }}'
     coordinator_directory: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator'
   tasks:
     - name: Check remote login identity

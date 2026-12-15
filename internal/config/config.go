@@ -72,6 +72,6 @@ func (t Target) Ready() error {
 func Defaults() []Target {
 	return []Target{
 		{Name: "mysql", Method: "cinder", Version: 1, Timezone: "Asia/Seoul", FullWeekday: time.Monday, Incremental: true, Retention: Retention{FullCount: 4}},
-		{Name: "jenkins", VolumeID: "728fa881-579f-4f21-9109-70d2b5d0d926", Method: "cinder", Version: 1, Timezone: "Asia/Seoul", FullWeekday: time.Saturday, Retention: Retention{Days: 14}},
+		{Name: "jenkins", Method: "cinder", Version: 1, Timezone: "Asia/Seoul", FullWeekday: time.Saturday, Retention: Retention{Days: 14}},
 	}
 }

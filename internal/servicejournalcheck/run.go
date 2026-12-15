@@ -49,7 +49,7 @@ func (r *lostReply) Run(ctx context.Context, args ...string) ([]byte, error) {
 	return data, err
 }
 
-func Run(ctx context.Context, first, second leadership.Authority, bind func(leadership.Authority, leadership.Grant) (Store, error), readers []Reader, runner servicecontrol.GuestRunner, nonce string) (report Report, err error) {
+func Run(ctx context.Context, first, second leadership.Authority, bind func(leadership.Authority, leadership.Grant) (Store, error), readers []Reader, runner servicecontrol.GuestRunner, nonce string, guest servicecontrol.GuestTarget) (report Report, err error) {
 	if first == nil || second == nil || bind == nil || runner == nil || len(readers) != 3 || len(nonce) != 32 || strings.Trim(nonce, "0123456789abcdef") != "" {
 		return report, fmt.Errorf("시험 연결과 고유 식별자가 필요합니다")
 	}
@@ -104,7 +104,9 @@ func Run(ctx context.Context, first, second leadership.Authority, bind func(lead
 	if err != nil {
 		return report, err
 	}
-	target := servicecontrol.GuestTarget{Name: name, Container: "jenkins", Mount: "/var/lib/jenkins", UUID: "df100d80-7a3e-4141-a738-dd05be347cf8", Filesystem: "ext4", Device: "/dev/vdb", OperationID: id, Generation: ga.Generation}
+	target := guest
+	target.Name, target.OperationID = name, id
+	target.Generation = ga.Generation
 	controller, err := servicecontrol.NewJenkinsController(target, runner, ja)
 	if err != nil {
 		return report, err
@@ -190,7 +192,7 @@ func Run(ctx context.Context, first, second leadership.Authority, bind func(lead
 		}
 		report.Nodes++
 	}
-	report.Note = "os-ctl1의 서로 다른 시험 관리기 인스턴스 간 정상 권한 반납·인계입니다. true 명령만 실행하고 시험 unit은 정리했습니다. 시험 작업은 백업 성공과 구분하여 실패 종료로 보관합니다. Jenkins 중지·동결·Cinder 호출 없음. 실제 노드 장애 시험은 아닙니다."
+	report.Note = "한 컨트롤러의 서로 다른 시험 관리기 인스턴스 간 정상 권한 반납·인계입니다. true 명령만 실행하고 시험 unit은 정리했습니다. 시험 작업은 백업 성공과 구분하여 실패 종료로 보관합니다. Jenkins 중지·동결·Cinder 호출 없음. 실제 노드 장애 시험은 아닙니다."
 	return report, nil
 }
 

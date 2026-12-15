@@ -7,6 +7,9 @@ func TestDefaultsRemainDisabled(t *testing.T) {
 		if err := target.Validate(); err != nil {
 			t.Fatal(err)
 		}
+		if target.VolumeID != "" {
+			t.Fatal("환경별 볼륨 ID가 기본값에 있습니다")
+		}
 		if target.Automatic || target.FullTime != "" || target.IncrementalTime != "" {
 			t.Fatal("미정 시각을 활성화했습니다")
 		}
@@ -18,6 +21,7 @@ func TestDefaultsRemainDisabled(t *testing.T) {
 }
 func TestManualDoesNotRequireSchedule(t *testing.T) {
 	target := Defaults()[1]
+	target.VolumeID = "fixture-volume"
 	target.Preparation = "모의절차"
 	if err := target.Validate(); err != nil {
 		t.Fatal(err)

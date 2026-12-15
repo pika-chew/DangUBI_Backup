@@ -43,7 +43,9 @@ func (f *fakeReader) ListBackups(context.Context, string) ([]cinder.Backup, erro
 func connectionFile(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	data, err := json.Marshal(config.Defaults())
+	targets := config.Defaults()
+	targets[1].VolumeID = "fixture-volume"
+	data, err := json.Marshal(targets)
 	if err != nil {
 		t.Fatal(err)
 	}

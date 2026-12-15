@@ -6,14 +6,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
 
+var sshDestination = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$`)
+
 type SSHRunner struct{ Destination, IdentityFile, KnownHostsFile string }
 
 func (r SSHRunner) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
-	if r.Destination != "ubuntu@10.20.0.130" || len(args) == 0 {
+	if !sshDestination.MatchString(r.Destination) || len(args) == 0 {
 		return nil, fmt.Errorf("허용된 Jenkins 게스트가 아닙니다")
 	}
 	for _, path := range []string{r.IdentityFile, r.KnownHostsFile} {

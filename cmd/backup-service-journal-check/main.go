@@ -29,7 +29,7 @@ type settings struct {
 
 func run() error {
 	if os.Geteuid() == 0 {
-		return fmt.Errorf("pika1 계정으로 실행하십시오")
+		return fmt.Errorf("관리기 계정으로 실행하십시오")
 	}
 	path := flag.String("settings", "", "운영 검증 설정")
 	flag.Parse()
@@ -69,7 +69,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("etcd 클라이언트 인증서 읽기 실패")
 	}
-	a, err := leadership.NewEtcd(leadership.EtcdOptions{Endpoints: s.Endpoints, NodeID: "os-ctl1-service-validation-A", TTLSeconds: 15, RequestTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}})
+	a, err := leadership.NewEtcd(leadership.EtcdOptions{Endpoints: s.Endpoints, NodeID: "manager-service-validation-A", TTLSeconds: 15, RequestTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}})
 	if err != nil {
 		return err
 	}
@@ -107,19 +107,18 @@ func run() error {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return fmt.Errorf("시험 식별자 생성 실패")
 	}
-	second, err := leadership.NewEtcd(leadership.EtcdOptions{Endpoints: s.Endpoints, NodeID: "os-ctl1-service-validation-B", TTLSeconds: 15, RequestTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}})
+	second, err := leadership.NewEtcd(leadership.EtcdOptions{Endpoints: s.Endpoints, NodeID: "manager-service-validation-B", TTLSeconds: 15, RequestTimeout: 5 * time.Second, TLS: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}})
 	if err != nil {
 		return err
 	}
 	defer second.Close()
-	home, err := os.UserHomeDir()
+	guest, runner, err := servicecontrol.LoadJenkinsGuestFromHome()
 	if err != nil {
 		return err
 	}
-	runner := servicecontrol.SSHRunner{Destination: "ubuntu@10.20.0.130", IdentityFile: filepath.Join(home, "volume-backup-manager-coordinator/ssh/id_ed25519"), KnownHostsFile: filepath.Join(home, "volume-backup-manager-coordinator/ssh/known_hosts")}
 	report, err := servicejournalcheck.Run(ctx, a, second, func(authority leadership.Authority, g leadership.Grant) (servicejournalcheck.Store, error) {
 		return stores[0].WithAuthority(ctx, authority, g)
-	}, readers, runner, hex.EncodeToString(nonce[:]))
+	}, readers, runner, hex.EncodeToString(nonce[:]), guest)
 	if err != nil {
 		if report.JobID != "" {
 			fmt.Fprintln(os.Stderr, "확인할 시험 작업 ID:", report.JobID)

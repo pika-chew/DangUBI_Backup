@@ -1,19 +1,19 @@
 ---
 - name: Update scheduling retention and Slack one controller at a time
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   serial: 1
   any_errors_fatal: true
   gather_facts: false
   become: true
   vars:
-    accounts: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
-    manager_user: '{{ accounts[inventory_hostname] }}'
-    manager_directory: '/home/{{ manager_user }}/volume-backup-manager-coordinator'
-    policy_options: '{{ lookup("ansible.builtin.file", playbook_dir ~ "/backup-policy.json") | from_json }}'
+    accounts: '{{ vbm_nodes }}'
+    manager_user: '{{ accounts[inventory_hostname].user }}'
+    manager_directory: '{{ vbm_nodes[inventory_hostname].home }}/volume-backup-manager-coordinator'
+    policy_options: '{{ lookup("ansible.builtin.file", vbm_policy_file | default(playbook_dir ~ "/backup-policy.json")) | from_json }}'
   tasks:
     - name: Require a complete three-node deployment
       ansible.builtin.assert:
-        that: ansible_play_hosts_all | sort == ['os-ctl1', 'os-ctl2', 'os-ctl3']
+        that: vbm_nodes | length == 3 and ansible_play_hosts_all | sort == (vbm_nodes.keys() | list | sort)
     - name: Prepare extended settings while preserving the existing etcd and DB settings
       ansible.builtin.command:
         argv:
@@ -60,14 +60,14 @@
             (root/'backup-targets.policy.json').write_text(json.dumps(targets,ensure_ascii=False,indent=2))
           - '{{ manager_directory }}'
           - '{{ policy_options | to_json }}'
-    - name: Update the existing CLI path on os-ctl1
+    - name: Update the existing CLI path on the primary controller
       ansible.builtin.copy:
         src: '{{ playbook_dir }}/backupctl.policy'
-        dest: /home/pika1/volume-backup-manager-check/backupctl.runtime
-        owner: pika1
+        dest: '{{ vbm_nodes[vbm_primary].home }}/volume-backup-manager-check/backupctl.runtime'
+        owner: '{{ vbm_nodes[vbm_primary].user }}'
         mode: '0700'
         backup: true
-      when: inventory_hostname == 'os-ctl1'
+      when: inventory_hostname == vbm_primary
     - name: Replace only this manager process and retain the previous files
       block:
         - name: Stop this manager service

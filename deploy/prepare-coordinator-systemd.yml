@@ -1,20 +1,11 @@
 ---
 - name: Prepare systemd unit without starting or stopping managers
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   gather_facts: false
   become: true
   any_errors_fatal: true
   vars:
-    coordinator_accounts:
-      os-ctl1:
-        user: pika1
-        home: /home/pika1
-      os-ctl2:
-        user: pika2
-        home: /home/pika2
-      os-ctl3:
-        user: pika3
-        home: /home/pika3
+    coordinator_accounts: '{{ vbm_nodes }}'
     coordinator_directory: '{{ coordinator_accounts[inventory_hostname].home }}/volume-backup-manager-coordinator'
     coordinator_unit: /etc/systemd/system/volume-backup-manager.service
   tasks:

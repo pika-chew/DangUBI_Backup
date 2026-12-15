@@ -2,20 +2,15 @@
 import json
 import os
 from pathlib import Path
+from site_settings import load_site
 import secrets
 import shutil
 import subprocess
 
-NODES = {
-    "os-ctl1": ("10.10.0.11", "2119f087f5c303b6433e5fc8c3d4b1de98d4f6267f64d46e031a5a16ee8fb610"),
-    "os-ctl2": ("10.10.0.12", "81ed463096735d4b7108b3d810ee7959e4f4dfe9f595385c85b46988dc940951"),
-    "os-ctl3": ("10.10.0.13", "71ffaf658fac36558c0221fb56c47765e06e00d465489d24b58638a32fc2e1e4"),
-}
 
 
-def node_settings(node):
-    return {"node_id": node, "endpoints": [f"https://host:2379".replace("host", address)
-            for address, _ in NODES.values()], "ca_file": "ca-cert.pem",
+def node_settings(node, nodes):
+    return {"node_id": node, "endpoints": [f"https://{entry['address']}:2379" for entry in nodes.values()], "ca_file": "ca-cert.pem",
             "certificate_file": "client-cert.pem", "key_file": "client-key.pem",
             "database_settings": "mariadb.json", "lease_ttl_seconds": 15,
             "request_timeout_seconds": 3, "validation_interval_seconds": 3}
@@ -24,12 +19,14 @@ def node_settings(node):
 def main():
     os.umask(0o077)
     work = Path.home() / "volume-backup-manager-check"
+    site = load_site(work)
+    nodes = site["vbm_nodes"]
     staging = work / "coordinator-staging"
     if staging.exists() or staging.is_symlink():
         raise RuntimeError("coordinator-staging이 이미 있습니다. 덮어쓰지 않습니다")
     binary = work / "backup-manager.coordinator"
     pki = work / "etcd-pki"
-    original = json.loads((work / "mariadb.os-ctl1.pin.json").read_text())
+    original = json.loads((work / site["vbm_db_template"]).read_text())
     secret = Path(original["credentials_file"])
     if not secret.is_absolute():
         secret = work / secret
@@ -41,7 +38,8 @@ def main():
     staging.mkdir(mode=0o700)
     def openssl(*args):
         subprocess.run(["openssl", *map(str, args)], check=True, timeout=30)
-    for node, (address, pin) in NODES.items():
+    for node, entry in nodes.items():
+        address, pin = entry["address"], entry["db_pin"]
         directory = staging / node
         directory.mkdir(mode=0o700)
         shutil.copyfile(binary, directory / "backup-manager")
@@ -65,7 +63,7 @@ def main():
                         tls_mode="certificate-pin", allow_plaintext=False,
                         credentials_file="mariadb.private.json", timeout_seconds=5)
         (directory / "mariadb.json").write_text(json.dumps(database, indent=2))
-        (directory / "settings.json").write_text(json.dumps(node_settings(node), indent=2))
+        (directory / "settings.json").write_text(json.dumps(node_settings(node, nodes), indent=2))
     print("세 노드의 전용 클라이언트 인증서·설정·실행 파일 준비 완료")
     print("CA 개인키는 배포 디렉터리에 포함하지 않았습니다.")
     print("각 노드 파일에는 DB 비밀 파일이 있으므로 디렉터리 내용 전체를 공유하지 마십시오.")

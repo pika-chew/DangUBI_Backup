@@ -1,18 +1,18 @@
 ---
 - name: Deploy the manual backup worker one controller at a time
-  hosts: os-ctl1:os-ctl2:os-ctl3
+  hosts: "{{ vbm_nodes.keys() | list | join(':') }}"
   serial: 1
   any_errors_fatal: true
   gather_facts: false
   become: true
   vars:
-    accounts: {os-ctl1: pika1, os-ctl2: pika2, os-ctl3: pika3}
-    manager_user: '{{ accounts[inventory_hostname] }}'
-    manager_directory: '/home/{{ manager_user }}/volume-backup-manager-coordinator'
+    accounts: '{{ vbm_nodes }}'
+    manager_user: '{{ accounts[inventory_hostname].user }}'
+    manager_directory: '{{ vbm_nodes[inventory_hostname].home }}/volume-backup-manager-coordinator'
   tasks:
     - name: Require a complete three-node deployment
       ansible.builtin.assert:
-        that: ansible_play_hosts_all | sort == ['os-ctl1', 'os-ctl2', 'os-ctl3']
+        that: vbm_nodes | length == 3 and ansible_play_hosts_all | sort == (vbm_nodes.keys() | list | sort)
     - name: Copy existing OpenStack credentials without displaying them
       ansible.builtin.copy:
         src: '{{ playbook_dir }}/backup-runtime-staging/{{ inventory_hostname }}/openstack.private.json'
@@ -28,6 +28,14 @@
         owner: '{{ manager_user }}'
         mode: '0600'
       loop: [cinder-connection.json, backup-targets.json]
+    - name: Copy the private Jenkins guest configuration
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/backup-runtime-staging/{{ inventory_hostname }}/jenkins-guest.private.json'
+        dest: '{{ manager_directory }}/jenkins-guest.private.json'
+        owner: '{{ manager_user }}'
+        mode: '0600'
+      no_log: true
+      diff: false
     - name: Prepare extended settings while preserving the existing etcd and DB settings
       ansible.builtin.command:
         argv:

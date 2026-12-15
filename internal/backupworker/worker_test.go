@@ -12,6 +12,7 @@ import (
 	"volume-backup-manager/internal/config"
 	"volume-backup-manager/internal/jobmanager"
 	"volume-backup-manager/internal/leadership"
+	"volume-backup-manager/internal/servicecontrol"
 	"volume-backup-manager/internal/statestore"
 )
 
@@ -73,7 +74,7 @@ type guest struct {
 func (g *guest) Run(_ context.Context, args ...string) ([]byte, error) {
 	switch args[0] {
 	case "findmnt":
-		return []byte(`{"filesystems":[{"source":"/dev/vdb","fstype":"ext4","uuid":"df100d80-7a3e-4141-a738-dd05be347cf8","target":"/var/lib/jenkins"}]}`), nil
+		return []byte(`{"filesystems":[{"source":"/dev/vdb","fstype":"ext4","uuid":"fixture-fs-uuid","target":"/var/lib/jenkins"}]}`), nil
 	case "docker":
 		return json.Marshal([]any{map[string]any{"ID": "container-1", "State": map[string]any{"Running": g.running, "Health": map[string]any{"Status": "healthy"}}, "Mounts": []any{map[string]any{"Source": "/var/lib/jenkins", "Destination": "/var/jenkins_home", "RW": true}}}})
 	case "systemd-run":
@@ -159,7 +160,7 @@ func setup(t *testing.T) (*Worker, *store, *guest, *api) {
 	}
 	g := &guest{running: true, units: map[string]bool{}}
 	c := &api{guest: g, store: s}
-	return &Worker{Store: s, Manager: manager, Authority: a, Grant: grant, API: c, Runner: g, Targets: map[string]config.Target{"jenkins": target}, FreezeSeconds: 180, HealthSeconds: 30, BackupSeconds: 7200}, s, g, c
+	return &Worker{Store: s, Manager: manager, Authority: a, Grant: grant, API: c, Runner: g, Guest: servicecontrol.JenkinsGuestTarget("fixture-fs-uuid"), Targets: map[string]config.Target{"jenkins": target}, FreezeSeconds: 180, HealthSeconds: 30, BackupSeconds: 7200}, s, g, c
 }
 func TestManualBackupRestoresServiceBeforeCopyAndCleansOnlyAfterSuccess(t *testing.T) {
 	w, s, g, a := setup(t)

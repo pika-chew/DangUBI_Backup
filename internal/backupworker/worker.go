@@ -31,6 +31,7 @@ type Worker struct {
 	Grant                                       leadership.Grant
 	API                                         API
 	Runner                                      servicecontrol.GuestRunner
+	Guest                                       servicecontrol.GuestTarget
 	Targets                                     map[string]config.Target
 	FreezeSeconds, HealthSeconds, BackupSeconds int
 	known                                       map[string]bool
@@ -95,7 +96,9 @@ func (w *Worker) controller(id string, t config.Target) (servicecontrol.Controll
 	if err != nil {
 		return nil, err
 	}
-	c, err := servicecontrol.NewJenkinsController(servicecontrol.GuestTarget{Name: t.Name, Container: "jenkins", Mount: "/var/lib/jenkins", UUID: "df100d80-7a3e-4141-a738-dd05be347cf8", Filesystem: "ext4", Device: "/dev/vdb", OperationID: id, Generation: w.Grant.Generation}, w.Runner, journal)
+	guest := w.Guest
+	guest.Name, guest.OperationID, guest.Generation = t.Name, id, w.Grant.Generation
+	c, err := servicecontrol.NewJenkinsController(guest, w.Runner, journal)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +183,7 @@ func (w *Worker) step(ctx context.Context, row statestore.JobRecord, t config.Ta
 			}
 			return w.resumeHeld(ctx, row, t)
 		}
-		observation, e := servicecontrol.InspectGuest(ctx, servicecontrol.GuestTarget{Container: "jenkins", Mount: "/var/lib/jenkins", UUID: "df100d80-7a3e-4141-a738-dd05be347cf8", Filesystem: "ext4", Device: "/dev/vdb"}, w.Runner)
+		observation, e := servicecontrol.InspectGuest(ctx, w.Guest, w.Runner)
 		if e != nil {
 			return e
 		}
